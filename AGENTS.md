@@ -12,3 +12,4 @@
 <!-- LOVABLE:END -->
 
 - Password recovery uses standalone public routes, shared authentication card and Zod validation helpers; this keeps recovery outside approval gates without changing equipment data.
+- Dashboard shipment windows share one section-pair component and filter the existing data client-side; this preserves table actions and avoids duplicated presentation logic.

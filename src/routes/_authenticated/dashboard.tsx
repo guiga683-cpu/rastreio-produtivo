@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Carga, Equipment, Project } from "@/lib/embarques";
-import { isLate, isNext10, isNext30, isTipoMaterial } from "@/lib/embarques";
+import { isLate, isNext10, isNext30, isOpen, isTipoMaterial } from "@/lib/embarques";
 import { EquipTable, type AddCargaInput } from "@/components/equip-table";
 import { Input } from "@/components/ui/input";
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
@@ -47,13 +47,28 @@ function cargaErrorMessage(error: unknown): string {
 }
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  head: () => ({ meta: [{ title: "Dashboard — Embarques" }] }),
+  head: () => ({
+    meta: [
+      { title: "Dashboard — Embarques" },
+      {
+        name: "description",
+        content: "Acompanhe materiais e equipamentos em aberto e os próximos embarques.",
+      },
+      { property: "og:title", content: "Dashboard — Embarques" },
+      {
+        property: "og:description",
+        content: "Acompanhe materiais e equipamentos em aberto e os próximos embarques.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: Dashboard,
 });
 
 function Dashboard() {
   const qc = useQueryClient();
-  const [janela, setJanela] = useState<"10" | "30">("30");
+  const [janela, setJanela] = useState<"10" | "30" | "todos">("30");
   const [busca, setBusca] = useState("");
   const { data, refetch, isLoading } = useQuery({
     queryKey: ["all-data"],
@@ -326,6 +341,9 @@ function Dashboard() {
   const rows10Equip = [...equipEnriched.filter((e) => isLate(e)), ...next10Equip];
   const rows30Mat = [...matEnriched.filter((e) => isLate(e)), ...next30Mat];
   const rows30Equip = [...equipEnriched.filter((e) => isLate(e)), ...next30Equip];
+  const rowsTodosMat = matEnriched.filter(isOpen);
+  const rowsTodosEquip = equipEnriched.filter(isOpen);
+  const countTodos = new Set([...rowsTodosMat, ...rowsTodosEquip].map((r) => r.id)).size;
   const count10 = Array.from(
     new Map([...rows10Mat, ...rows10Equip].map((r) => [r.id, r])).values(),
   ).length;
@@ -343,6 +361,35 @@ function Dashboard() {
     () => filterRowsByBusca(rows30Equip, busca),
     [rows30Equip, busca],
   );
+
+  const rowsTodosMatFiltrado = useMemo(
+    () => filterRowsByBusca(rowsTodosMat, busca),
+    [rowsTodosMat, busca],
+  );
+  const rowsTodosEquipFiltrado = useMemo(
+    () => filterRowsByBusca(rowsTodosEquip, busca),
+    [rowsTodosEquip, busca],
+  );
+  const janelaAtual = {
+    "10": {
+      label: "Próximos 10 dias",
+      materiais: rows10MatFiltrado,
+      equipamentos: rows10EquipFiltrado,
+      empty: "Nada nos próximos 10 dias.",
+    },
+    "30": {
+      label: "Próximos 30 dias (inclui atrasados)",
+      materiais: rows30MatFiltrado,
+      equipamentos: rows30EquipFiltrado,
+      empty: "Nada nos próximos 30 dias.",
+    },
+    todos: {
+      label: "Todos em aberto",
+      materiais: rowsTodosMatFiltrado,
+      equipamentos: rowsTodosEquipFiltrado,
+      empty: "Nenhum item em aberto.",
+    },
+  }[janela];
 
   return (
     <div className="space-y-6">
@@ -364,6 +411,12 @@ function Dashboard() {
           active={janela === "30"}
           onClick={() => setJanela("30")}
         />
+        <JanelaCard
+          label="Todos em aberto"
+          count={countTodos}
+          active={janela === "todos"}
+          onClick={() => setJanela("todos")}
+        />
         <Input
           type="text"
           value={busca}
@@ -380,134 +433,73 @@ function Dashboard() {
         <LegendDot color="bg-card border" label="Dentro do prazo" />
       </div>
 
-      {janela === "10" ? (
-        <>
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Materiais — Próximos 10 dias
-            </h2>
-            <Next30Section
-              rows={rows10MatFiltrado}
-              isLoading={isLoading}
-              empty={
-                busca ? `Nenhum item encontrado para "${busca}"` : "Nada nos próximos 10 dias."
-              }
-              hiddenColumns={[
-                "posicao",
-                "data_producao",
-                "status_producao",
-                "peso",
-                "volume",
-                "veiculo",
-              ]}
-              cargasByEquipment={cargasByEquipment}
-              onAddCarga={handleAddCarga}
-              onUpdateCarga={handleUpdateCarga}
-              onDeleteCarga={handleDeleteCarga}
-              editableStatusFields
-              onUpdateStatusField={handleUpdateStatusField}
-              editableObs
-              onUpdateObs={handleUpdateObs}
-              editableNota
-              onUpdateNota={handleUpdateNota}
-              editableStatusEmbarque
-              onUpdateStatusEmbarque={handleUpdateStatusEmbarque}
-              defaultSort={{ key: "data_embarque", direction: "asc" }}
-            />
-          </section>
-
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Equipamentos — Próximos 10 dias
-            </h2>
-            <Next30Section
-              rows={rows10EquipFiltrado}
-              isLoading={isLoading}
-              empty={
-                busca ? `Nenhum item encontrado para "${busca}"` : "Nada nos próximos 10 dias."
-              }
-              hiddenColumns={["peso", "volume", "veiculo", "status_producao", "custo"]}
-              cargasByEquipment={cargasByEquipment}
-              onAddCarga={handleAddCarga}
-              onUpdateCarga={handleUpdateCarga}
-              onDeleteCarga={handleDeleteCarga}
-              editableStatusFields
-              onUpdateStatusField={handleUpdateStatusField}
-              editableObs
-              onUpdateObs={handleUpdateObs}
-              editableNota
-              onUpdateNota={handleUpdateNota}
-              editableStatusEmbarque
-              onUpdateStatusEmbarque={handleUpdateStatusEmbarque}
-              defaultSort={{ key: "data_embarque", direction: "asc" }}
-            />
-          </section>
-        </>
-      ) : (
-        <>
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Materiais — Próximos 30 dias (inclui atrasados)
-            </h2>
-            <Next30Section
-              rows={rows30MatFiltrado}
-              isLoading={isLoading}
-              empty={
-                busca ? `Nenhum item encontrado para "${busca}"` : "Nada nos próximos 30 dias."
-              }
-              hiddenColumns={[
-                "posicao",
-                "data_producao",
-                "status_producao",
-                "peso",
-                "volume",
-                "veiculo",
-              ]}
-              cargasByEquipment={cargasByEquipment}
-              onAddCarga={handleAddCarga}
-              onUpdateCarga={handleUpdateCarga}
-              onDeleteCarga={handleDeleteCarga}
-              editableStatusFields
-              onUpdateStatusField={handleUpdateStatusField}
-              editableObs
-              onUpdateObs={handleUpdateObs}
-              editableNota
-              onUpdateNota={handleUpdateNota}
-              editableStatusEmbarque
-              onUpdateStatusEmbarque={handleUpdateStatusEmbarque}
-              defaultSort={{ key: "data_embarque", direction: "asc" }}
-            />
-          </section>
-
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Equipamentos — Próximos 30 dias (inclui atrasados)
-            </h2>
-            <Next30Section
-              rows={rows30EquipFiltrado}
-              isLoading={isLoading}
-              empty={
-                busca ? `Nenhum item encontrado para "${busca}"` : "Nada nos próximos 30 dias."
-              }
-              hiddenColumns={["peso", "volume", "veiculo", "status_producao", "custo"]}
-              cargasByEquipment={cargasByEquipment}
-              onAddCarga={handleAddCarga}
-              onUpdateCarga={handleUpdateCarga}
-              onDeleteCarga={handleDeleteCarga}
-              editableStatusFields
-              onUpdateStatusField={handleUpdateStatusField}
-              editableObs
-              onUpdateObs={handleUpdateObs}
-              editableNota
-              onUpdateNota={handleUpdateNota}
-              editableStatusEmbarque
-              onUpdateStatusEmbarque={handleUpdateStatusEmbarque}
-              defaultSort={{ key: "data_embarque", direction: "asc" }}
-            />
-          </section>
-        </>
-      )}
+      <WindowSections
+        label={janelaAtual.label}
+        materiais={janelaAtual.materiais}
+        equipamentos={janelaAtual.equipamentos}
+        sectionProps={{
+          isLoading,
+          empty: busca ? `Nenhum item encontrado para "${busca}"` : janelaAtual.empty,
+          cargasByEquipment,
+          onAddCarga: handleAddCarga,
+          onUpdateCarga: handleUpdateCarga,
+          onDeleteCarga: handleDeleteCarga,
+          editableStatusFields: true,
+          onUpdateStatusField: handleUpdateStatusField,
+          editableObs: true,
+          onUpdateObs: handleUpdateObs,
+          editableNota: true,
+          onUpdateNota: handleUpdateNota,
+          editableStatusEmbarque: true,
+          onUpdateStatusEmbarque: handleUpdateStatusEmbarque,
+          defaultSort: { key: "data_embarque", direction: "asc" },
+        }}
+      />
     </div>
+  );
+}
+
+function WindowSections({
+  label,
+  materiais,
+  equipamentos,
+  sectionProps,
+}: {
+  label: string;
+  materiais: Next30Row[];
+  equipamentos: Next30Row[];
+  sectionProps: Omit<ComponentProps<typeof Next30Section>, "rows" | "hiddenColumns">;
+}) {
+  return (
+    <>
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Materiais — {label}
+        </h2>
+        <Next30Section
+          {...sectionProps}
+          rows={materiais}
+          hiddenColumns={[
+            "posicao",
+            "data_producao",
+            "status_producao",
+            "peso",
+            "volume",
+            "veiculo",
+          ]}
+        />
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Equipamentos — {label}
+        </h2>
+        <Next30Section
+          {...sectionProps}
+          rows={equipamentos}
+          hiddenColumns={["peso", "volume", "veiculo", "status_producao", "custo"]}
+        />
+      </section>
+    </>
   );
 }
 

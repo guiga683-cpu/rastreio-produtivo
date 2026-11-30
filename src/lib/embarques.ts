@@ -87,6 +87,10 @@ export function isLate(e: Equipment, today = todayISO()): boolean {
   return e.status_embarque === "Não expedido" && !!e.data_embarque && e.data_embarque < today;
 }
 
+export function isOpen(e: Equipment): boolean {
+  return e.status_embarque === "Não expedido";
+}
+
 export function isNext30(e: Equipment, today = todayISO()): boolean {
   if (e.status_embarque !== "Não expedido" || !e.data_embarque) return false;
   const d = daysBetween(today, e.data_embarque);
